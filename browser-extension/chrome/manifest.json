@@ -82,7 +82,10 @@
     "*://*.kaltura.com/*",
     "*://kaltura.com/*",
     "*://libbyapp.com/*",
-    "*://*.libbyapp.com/*"
+    "*://*.libbyapp.com/*",
+    "*://*.packtpub.com/*",
+    "*://*.packt-cdn.com/*",
+    "*://content.packt.com/*"
   ],
   "optional_host_permissions": [
     "*://*/*"

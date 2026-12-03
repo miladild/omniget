@@ -11,6 +11,10 @@ import { captureCookiesForTab } from "../src/cookie-capture.js";
 
 const APP_URL = "https://github.com/OpenSelena/omniget/releases/latest";
 
+// Packt is a separate saver. Turn this off and a Packt tab goes back to the
+// O'Reilly button, which leaves that book alone. O'Reilly and Libby ignore it.
+const PACKT_EXPORT_ENABLED = true;
+
 const tr = (k, ...subs) =>
   (chrome.i18n?.getMessage?.(k, subs.length ? subs.map(String) : undefined) || k);
 
@@ -64,7 +68,8 @@ async function init() {
   } catch {}
 
   initCookieCapture(activeTab);
-  if (isLibbyHost(hostnameOf(activeTab))) initLibbyExport(activeTab);
+  if (PACKT_EXPORT_ENABLED && isPacktHost(hostnameOf(activeTab))) initPacktExport(activeTab);
+  else if (isLibbyHost(hostnameOf(activeTab))) initLibbyExport(activeTab);
   else initOReillyExport(activeTab);
 
   const h264Toggle = document.getElementById("h264-toggle");
@@ -687,6 +692,60 @@ function escapeHtml(str) {
 
 function hostnameOf(tab) {
   try { return new URL(tab?.url || "").hostname; } catch { return ""; }
+}
+
+function isPacktHost(hostname) {
+  return /(^|\.)packtpub\.com$/i.test(hostname || "");
+}
+
+function initPacktExport(activeTab) {
+  const wrap = document.getElementById("oreilly-export");
+  const btn = document.getElementById("oreilly-export-btn");
+  const label = document.getElementById("oreilly-export-label");
+  const hint = document.getElementById("oreilly-export-hint");
+  if (!wrap || !btn || !label) return;
+  wrap.dataset.state = "shown";
+  if (hint) hint.textContent = "Reads this Packt book and saves one PDF.";
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type !== "omniget-packt-progress" || !message.line) return;
+    label.textContent = String(message.line).slice(0, 80);
+  });
+
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    label.textContent = "Saving…";
+    btn.removeAttribute("data-state");
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ["src/packt-export.js"],
+      });
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        world: "MAIN",
+        files: ["src/packt-export.js"],
+      });
+      const [injected] = await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        world: "MAIN",
+        func: () => {
+          if (typeof exportPacktBook !== "function") return { ok: false, reason: "The book page did not load the saver." };
+          return exportPacktBook(document);
+        },
+      });
+      if (!injected?.result?.ok) throw new Error(injected?.result?.reason || "The Packt book did not start.");
+      label.textContent = "PDF downloaded";
+      if (hint) hint.textContent = "The PDF downloads from the Packt book tab.";
+    } catch (error) {
+      const message = error?.message || "The Packt book did not start.";
+      label.textContent = message.slice(0, 80);
+      if (hint) hint.textContent = message;
+      btn.dataset.state = "error";
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 function isLibbyHost(hostname) {
